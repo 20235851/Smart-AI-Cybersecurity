@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Device Security Analyzer</title>
+<style>
+:root{--navy:#07111F;--brown:#5B3A29;--paper:#F8F6F2;--muted:#66717e;--line:#e4ded7}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:#18212b;font-family:system-ui,Segoe UI,sans-serif}
+header{background:var(--navy);color:white;padding:24px max(18px,calc((100% - 900px)/2))}
+header p{color:#d9e0e8;margin:5px 0 0}main{max-width:900px;margin:26px auto;padding:0 16px;display:grid;gap:18px}
+section{background:white;border:1px solid var(--line);border-radius:14px;padding:22px;box-shadow:0 4px 18px #07111f0b}
+.head{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+button{background:var(--brown);color:white;border:0;border-radius:8px;padding:10px 16px;font-weight:650;cursor:pointer}button:disabled{opacity:.6;cursor:wait}
+.status{display:inline-flex;align-items:center;gap:8px;border-radius:30px;background:#eee;padding:7px 11px;font-size:.88rem;font-weight:650}
+.dot{width:9px;height:9px;border-radius:50%;background:#888}.connected .dot{background:#18834a}.warning .dot{background:#c47b1d}.danger .dot{background:#b43a35}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:16px 0}
+.tile{background:#f7f6f3;border:1px solid var(--line);padding:13px;border-radius:10px;overflow-wrap:anywhere}
+.tile strong{display:block;color:var(--muted);font-size:.76rem;text-transform:uppercase;letter-spacing:.04em;margin-bottom:5px}
+.muted{color:var(--muted)}.small{font-size:.9rem}.category{border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:10px}
+.bar{height:8px;background:#eee;border-radius:8px;overflow:hidden;margin-top:8px}.fill{height:100%;background:var(--brown)}
+.notice{background:#f7f4ef;border-left:4px solid var(--brown);padding:13px;border-radius:5px;margin-top:14px}
+h2{margin-top:10px}h3{margin:0 0 6px}
+@media(max-width:600px){header{padding:21px 18px}section{padding:16px}}
+</style></head><body>
+<header><h1>Device Security Analyzer</h1><p>Device detection and dataset-based security-pattern research</p></header>
+<main>
+<section>
+<div class="head"><div><h2>Connect Device</h2><p class="muted small">Connect using a USB data cable.</p></div><button id="scan-button">Scan now</button></div>
+<p><span id="connection-status" class="status warning"><span class="dot"></span><span id="connection-label">Checking…</span></span></p>
+<p id="connection-message" class="small" aria-live="polite">Checking connection…</p>
+<div class="grid">
+ <div class="tile"><strong>Device name</strong><span id="device-name">Not identified</span></div>
+ <div class="tile"><strong>Windows detection</strong><span id="windows-state">Checking…</span></div>
+ <div class="tile"><strong>ADB connection</strong><span id="adb-state">Checking…</span></div>
+</div>
+<div id="device-details"></div>
+</section>
+<section>
+<div class="head"><div><h2>Dataset-Based Pattern Analysis</h2><p class="muted small">Machine-learning classification using the supplied CSV dataset.</p></div><button id="analyze-button">Analyze dataset</button></div>
+<div class="grid">
+ <div class="tile"><strong>Dataset records</strong><span id="records">Loading…</span></div>
+ <div class="tile"><strong>Training records</strong><span id="training">—</span></div>
+ <div class="tile"><strong>Testing records</strong><span id="testing">—</span></div>
+ <div class="tile"><strong>Test accuracy</strong><span id="accuracy">—</span></div>
+</div>
+<h3>Pattern categories</h3>
+<div id="categories"><p class="muted small">Loading dataset analysis…</p></div>
+<div class="notice small"><strong>Research limitation</strong><p id="limitation">The dataset contains synthetic feature records, not actual device credentials.</p></div>
+
+</section>
+<section>
+  <div class="head">
+    <div>
+      <h2>Possible Password Patterns</h2>
+      <p class="muted small">Three different pattern profiles sampled from the supplied CSV.</p>
+    </div>
+    <button id="generate-examples">Refresh patterns</button>
+  </div>
+  <div id="password-examples" class="grid" aria-live="polite">
+    <p class="muted small">Loading pattern profiles from the CSV…</p>
+  </div>
+  <p class="muted small">These are synthetic pattern descriptions sampled from the CSV, not actual PINs or passwords and not unlocking suggestions.</p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+async function scanDevice(){
+ const b=$("scan-button");b.disabled=true;
+ try{const r=await fetch("/api/device",{cache:"no-store"});if(!r.ok)throw new Error("Server "+r.status);const d=await r.json();
+ const labels={connected:"ADB connected",needs_attention:"ADB needs attention",windows_only:"Device visible to Windows; ADB unavailable",disconnected:"Device disconnected",adb_missing:"ADB not found",adb_error:"ADB scan error"};
+ $("connection-status").className="status "+(d.status==="connected"?"connected":(["disconnected","adb_missing","adb_error"].includes(d.status)?"danger":"warning"));
+ $("connection-label").textContent=labels[d.status]||"Connection status unknown";
+ $("connection-message").textContent=d.message||"No connection information.";
+ $("device-name").textContent=d.device_name||((d.devices||[]).find(x=>x.model)?.model)||"Not identified";
+ $("windows-state").textContent=d.windows_detected?"Detected":"Not detected";
+ $("adb-state").textContent=d.adb_available?(d.devices?.length?d.devices.map(x=>x.state).join(", "):"No ADB device"):"Unavailable";
+ $("device-details").innerHTML=(d.devices||[]).map((x,i)=>`<p class="muted small">Device ${i+1}: ${esc(x.model||"Model unavailable")} · Android ${esc(x.android_version||"unavailable")}</p>`).join("");
+ }catch(e){$("connection-label").textContent="Scan failed";$("connection-message").textContent=e.message;}
+ finally{b.disabled=false;}
+}
+async function analyze(){
+ const b=$("analyze-button");b.disabled=true;$("categories").innerHTML='<p class="muted small">Analyzing CSV and training classifier…</p>';
+ try{const r=await fetch("/api/pattern-analysis",{cache:"no-store"});if(!r.ok)throw new Error("Server "+r.status);const d=await r.json();
+ $("records").textContent=d.dataset_records.toLocaleString();$("training").textContent=d.training_records.toLocaleString();
+ $("testing").textContent=d.testing_records.toLocaleString();$("accuracy").textContent=(d.accuracy*100).toFixed(1)+"%";
+ $("categories").innerHTML=d.categories.map(c=>`<div class="category"><div class="head"><strong>${esc(c.label)}</strong><strong>${c.percentage}%</strong></div><p class="muted small">${esc(c.description)}</p><div class="bar"><div class="fill" style="width:${c.percentage}%"></div></div><p class="small">${c.count.toLocaleString()} records</p></div>`).join("");
+ $("limitation").textContent=d.limitation;
+ }catch(e){$("categories").innerHTML='<p class="small">Dataset analysis failed: '+esc(e.message)+'</p>';}
+ finally{b.disabled=false;}
+}
+
+
+async function showExamples(){
+  const b=$("generate-examples");b.disabled=true;
+  $("password-examples").innerHTML='<p class="muted small">Sampling three new CSV records…</p>';
+  try{
+    const r=await fetch("/api/possible-patterns",{cache:"no-store"});
+    if(!r.ok)throw new Error("Server "+r.status);
+    const d=await r.json();
+    $("password-examples").innerHTML=d.profiles.map((p,i)=>{
+      const traits=[
+        `Length feature: ${p.pin_length}`,
+        `Unique-digit feature: ${p.unique_digits}`,
+        `Repeated-digit feature: ${p.repeated_digits}`,
+        `Ascending: ${p.ascending_pattern?"Yes":"No"}`,
+        `Descending: ${p.descending_pattern?"Yes":"No"}`,
+        `Repeated pair: ${p.repeated_pair?"Yes":"No"}`,
+        `Same first/last: ${p.same_first_last?"Yes":"No"}`
+      ];
+      return `<div class="tile"><strong>Profile ${i+1} · ${esc(p.category)}</strong><p class="small">${traits.map(esc).join("<br>")}</p></div>`;
+    }).join("");
+  }catch(e){
+    $("password-examples").innerHTML='<p class="small">Could not sample CSV profiles: '+esc(e.message)+'</p>';
+  }finally{b.disabled=false;}
+}
+$("generate-examples").addEventListener("click",showExamples);
+$("scan-button").addEventListener("click",scanDevice);$("analyze-button").addEventListener("click",analyze);
+scanDevice();analyze();showExamples();setInterval(scanDevice,5000);
+</script></body></html>
